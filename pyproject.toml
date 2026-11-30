@@ -23,8 +23,13 @@ members = [
     "apps/chatbot_ui",
 ]
 
+[tool.uv.sources]
+api = { workspace = true }
+
 [dependency-groups]
 dev = [
+    "api",
+    "cohere>=7.3.2",
     "fastembed>=0.9.1",
     # Ragas 0.3.1 needs the VertexAI imports removed in langchain-community 0.4.2.
     "langchain-community==0.4.1",
