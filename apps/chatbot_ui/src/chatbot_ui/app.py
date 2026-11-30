@@ -1,30 +1,82 @@
 import streamlit as st
-from chatbot_ui.api_client import APIError, request_answer
+import requests
 from chatbot_ui.core.config import config
+
+st.set_page_config(
+    page_title="Book Keeper",
+    layout = 'wide',
+    initial_sidebar_state= 'expanded'
+)
+
+def api_call(method, url, **kwargs):
+
+    def _show_error_popup(message):
+        """show error message as a popup in the top-right corner."""
+        st.session_state['error_popup']={
+            'visible': True,
+            'message': message,
+        }
+    try:
+        response = getattr(requests, method)(url,**kwargs)
+
+        try: 
+            response_data = response.json()
+        except requests.exceptions.JSONDecodeError:
+            response_data = {'message': 'Invalid response format from server'}
+        if response.ok:
+            return True, response_data
+        return False, response_data
+
+    except requests.exceptions.ConnectionError:
+        _show_error_popup('Connection error. Please check your network connection')
+        return False, {'message': 'Connection Error'}
+    except requests.exceptions.Timeout:
+        _show_error_popup('The request timed out. Please try again later')
+        return False, {'message': 'Request Timed Out'}
+    except Exception as e:
+        _show_error_popup(f"An unexpected error occured: {str(e)}")
+        return False, {'message': str(e)}
 
 if 'messages' not in st.session_state:
     st.session_state.messages = [{'role': 'assistant', 'content': 'Ask me for book recommendations.'}]
 
-# Normalize conversations created before assistant messages used API-supported roles.
-for message in st.session_state.messages:
-    if message["role"] == "poet":
-        message["role"] = "assistant"
+if 'used_context' not in st.session_state:
+    st.session_state.used_context = []
+
+with st.sidebar:
+    suggestion_tab, = st.tabs(['Suggestion'])
+
+    with suggestion_tab:
+        if st.session_state.used_context:
+            for idx, item in enumerate(st.session_state.used_context):
+                st.caption(item.get('description','No description'))
+                if 'image_url' in item:
+                    st.image(item['image_url'], width = 250)
+                st.caption(f'Price: {item['price']} USD')
+                st.divider()
+        else:
+            st.info('No suggestion yet')
 
 for message in st.session_state.messages:
-    with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+    with st.chat_message(message['role']):
+        st.markdown(message['content'])
 
-if prompt := st.chat_input("Ask about books..."):
-    st.session_state.messages.append({"role": "user", "content": prompt})
-    with st.chat_message("user"):
+if prompt := st.chat_input('Hello! What books are you looking for?'):
+    st.session_state.messages.append({'role':'user', 'content':prompt})
+    with st.chat_message('user'):
         st.markdown(prompt)
 
-    with st.chat_message("assistant"):
-        try:
-            with st.spinner("Finding books..."):
-                answer = request_answer(prompt, config.API_BASE_URL)
-        except APIError as exc:
-            st.error(str(exc))
-        else:
-            st.markdown(answer)
-            st.session_state.messages.append({"role": "assistant", "content": answer})
+    with st.chat_message('assistant'):
+        status, output = api_call('post', f'{config.API_BASE_URL}/rag', json = {'query':prompt})
+
+        answer = output['answer']
+        used_context = output['used_context']
+
+        st.session_state.used_context = used_context
+        st.write(answer)
+
+    st.session_state.messages.append({'role': 'assistant', 'content': answer})
+    st.rerun()
+
+
+
