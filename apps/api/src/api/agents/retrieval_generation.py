@@ -2,7 +2,7 @@ from langsmith import traceable, get_current_run_tree
 import openai
 from openai import OpenAI
 from qdrant_client import QdrantClient
-from qdrant_client.models import Filter, FieldCondition, MatchValue
+from qdrant_client.models import Filter, FieldCondition, MatchValue, Prefetch, FusionQuery, Document
 import os
 from dotenv import load_dotenv
 import instructor
@@ -57,10 +57,27 @@ def retrieve_similar_books(query, qdrant_client, top_k=5):
     query_embedding = get_embedding(query)
     
     search_result = qdrant_client.query_points(
-        collection_name="amazon_books_collection_sampled",
-        query=query_embedding,
+        collection_name="Amazon-item-collection-01-hybrid-search",
+        prefetch = [
+            Prefetch(
+                query= query_embedding,
+                using = 'text-embedding-3-small',
+                limit = 20
+            ),
+            Prefetch(
+                query = Document(
+                    text = query,
+                    model = 'qdrant/bm25'
+                ),
+                using ='bm25',
+                limit = 20
+            )
+        ],
+        query=FusionQuery(fusion ='rrf'),
         limit=top_k,
     )
+
+
 
     retrieved_context_ids = []
     retrieved_context = []
@@ -185,9 +202,10 @@ def rag_pipeline_wrapper(question, top_k=5):
 
     for item in result.get('references',[]):
         payload = qdrant_client.query_points(
-            collection_name='amazon_books_collection_sampled',
+            collection_name='Amazon-item-collection-01-hybrid-search',
             query = dummy_vector,
             limit = 1,
+            using='text-embedding-3-small',
             with_payload = True,
             query_filter = Filter(
                 must=[
