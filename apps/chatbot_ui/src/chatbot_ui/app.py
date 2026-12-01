@@ -9,33 +9,31 @@ st.set_page_config(
 )
 
 def api_call(method, url, **kwargs):
-
-    def _show_error_popup(message):
-        """show error message as a popup in the top-right corner."""
-        st.session_state['error_popup']={
-            'visible': True,
-            'message': message,
-        }
     try:
-        response = getattr(requests, method)(url,**kwargs)
-
-        try: 
-            response_data = response.json()
-        except requests.exceptions.JSONDecodeError:
-            response_data = {'message': 'Invalid response format from server'}
-        if response.ok:
-            return True, response_data
-        return False, response_data
-
-    except requests.exceptions.ConnectionError:
-        _show_error_popup('Connection error. Please check your network connection')
-        return False, {'message': 'Connection Error'}
+        response = getattr(requests, method)(url, **kwargs)
     except requests.exceptions.Timeout:
-        _show_error_popup('The request timed out. Please try again later')
-        return False, {'message': 'Request Timed Out'}
-    except Exception as e:
-        _show_error_popup(f"An unexpected error occured: {str(e)}")
-        return False, {'message': str(e)}
+        return False, {'message': 'The API request timed out. Please try again.'}
+    except requests.exceptions.ConnectionError:
+        return False, {'message': 'Could not reach the API.'}
+    except requests.exceptions.RequestException:
+        return False, {'message': 'The API request failed.'}
+
+    try:
+        response_data = response.json()
+    except requests.exceptions.JSONDecodeError:
+        response_data = None
+
+    if not response.ok:
+        message = f'API request failed (HTTP {response.status_code}).'
+        if isinstance(response_data, dict):
+            detail = response_data.get('detail') or response_data.get('message')
+            if isinstance(detail, str) and detail:
+                message = f'{message} {detail}'
+        return False, {'message': message}
+
+    if not isinstance(response_data, dict):
+        return False, {'message': 'The API returned an invalid response.'}
+    return True, response_data
 
 if 'messages' not in st.session_state:
     st.session_state.messages = [{'role': 'assistant', 'content': 'Ask me for book recommendations.'}]
@@ -68,9 +66,15 @@ if prompt := st.chat_input('Hello! What books are you looking for?'):
 
     with st.chat_message('assistant'):
         status, output = api_call('post', f'{config.API_BASE_URL}/rag', json = {'query':prompt})
+        if not status:
+            st.error(output['message'])
+            st.stop()
 
-        answer = output['answer']
-        used_context = output['used_context']
+        answer = output.get('answer')
+        used_context = output.get('used_context', [])
+        if not isinstance(answer, str) or not answer.strip() or not isinstance(used_context, list):
+            st.error('The API returned an invalid answer or suggestions.')
+            st.stop()
 
         st.session_state.used_context = used_context
         st.write(answer)

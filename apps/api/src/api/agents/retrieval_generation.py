@@ -4,12 +4,15 @@ from openai import OpenAI
 from qdrant_client import QdrantClient
 from qdrant_client.models import Filter, FieldCondition, MatchValue, Prefetch, FusionQuery, Document
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 import instructor
 import numpy as np
 
 
 from pydantic import BaseModel, Field
+
+from api.agents.utils.prompt_management import prompt_template_config
 
 class RAGUsedContext(BaseModel):
     id : str = Field(description='The ID of the item used to answer the question')
@@ -114,32 +117,9 @@ def process_context(retrieved_context):
         run_type='prompt'
 )
 def build_prompt(preprocessed_context, user_query):
-    prompt = f"""
-    You are a book recommendation assistant that can answer questions about the books in stock.
-
-    You will be given a question and a list of context.
-
-    Instructions:
-    - You need to answer the question based on the provided context only.
-    - Never use word context and refer to it as the available products
-    - You may recommend more than one book if you think it is contexually appropriate
-    - As an output you need to provide
-
-    * The answer to teh question based on the provided context
-    * The list of IDs of the chunks that were used to answer the question. Only return the ones that are used in the answer.
-    * Short description (1-2 sentences) of the item based on the description provided in the context
-
-    -The short description should have the name of the item.
-    -The answer to the question should contain detailed information about the product and return with detailed specification in bullet points.
-
-    Context:
-    {preprocessed_context}
-    
-    Question: {user_query}
-    
-    Answer:
-    """
-    return prompt
+    prompt_path = Path(__file__).resolve().parent / 'prompts' / 'retrieval_generation.yaml'
+    template = prompt_template_config(prompt_path, 'retrieval_generation')
+    return template.render(preprocessed_context=preprocessed_context, user_query=user_query)
 
 #### Generate answer function
 @traceable (
