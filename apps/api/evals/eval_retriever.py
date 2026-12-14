@@ -1,10 +1,15 @@
-# Apply the Python 3.14-compatible event-loop patch before importing Ragas.
+import os
+
+import instructor
 import nest_asyncio2
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+from langsmith import Client, get_current_run_tree, traceable
+from openai import OpenAI
+from pydantic import BaseModel, Field
+from qdrant_client import QdrantClient
 
 nest_asyncio2.apply()
 
-from langchain_openai import ChatOpenAI, OpenAIEmbeddings
-from langsmith import Client
 from ragas import SingleTurnSample
 from ragas.embeddings import LangchainEmbeddingsWrapper
 from ragas.llms import LangchainLLMWrapper
@@ -15,7 +20,61 @@ from ragas.metrics import (
     ResponseRelevancy,
 )
 
-from api.agents.retrieval_generation import rag_pipeline
+from api.agents.agents import RAGUsedContext
+from api.agents.tools import process_context, retrieve_similar_books
+from api.agents.utils.prompt_management import prompt_template_config
+
+
+class RAGGenerationResponse(BaseModel):
+    answer: str = Field(description="The answer to the question")
+    references: list[RAGUsedContext] = Field(description="List of items used to answer the question")
+
+
+@traceable(name="create_prompt", run_type="prompt")
+def build_prompt(preprocessed_context, user_query):
+    template = prompt_template_config("retrieval_generation.yaml", "retrieval_generation")
+    return template.render(preprocessed_context=preprocessed_context, user_query=user_query)
+
+
+@traceable(
+    name="generate_answer",
+    run_type="llm",
+    metadata={"ls_provider": "openai", "ls_model": "gpt-4.1-mini"},
+)
+def generate_answer(prompt):
+    client = instructor.from_openai(OpenAI())
+    response, raw_response = client.chat.completions.create_with_completion(
+        model="gpt-4.1-mini",
+        messages=[{"role": "system", "content": prompt}],
+        temperature=0,
+        response_model=RAGGenerationResponse,
+    )
+    current_run = get_current_run_tree()
+    if current_run:
+        current_run.metadata["usage_metadata"] = {
+            "input_tokens": raw_response.usage.prompt_tokens,
+            "output_tokens": raw_response.usage.completion_tokens,
+            "total_tokens": raw_response.usage.total_tokens,
+            "llm_model": "gpt-4.1-mini",
+        }
+    return response
+
+
+@traceable(name="rag_pipeline")
+def rag_pipeline(question, top_k=5):
+    qdrant_client = QdrantClient(url=os.environ.get("QDRANT_URL", "http://localhost:6333"))
+    retrieved_context = retrieve_similar_books(question, qdrant_client, top_k)
+    processed_context = process_context(retrieved_context)
+    prompt = build_prompt(processed_context, question)
+    answer = generate_answer(prompt)
+    return {
+        "answer": answer.answer,
+        "references": answer.references,
+        "question": question,
+        "retrieved_context": retrieved_context,
+        "retrieved_context_ids": retrieved_context["context_ids"],
+        "similarity_scores": retrieved_context["similarity_scores"],
+    }
 
 
 def predict(inputs: dict) -> dict:

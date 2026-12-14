@@ -1,32 +1,21 @@
-from fastapi import FastAPI, HTTPException, Request, APIRouter
-from pydantic import BaseModel, Field, field_validator
-from api.core.config import config
-import logging
-from api.api.models import RAGRequest, RAGResponse,RAGUsedContext
-from api.agents.retrieval_generation import rag_pipeline_wrapper
+from fastapi import APIRouter, Request
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-)
-logger = logging.getLogger(__name__)
+from api.agents.graph import rag_pipeline_wrapper
+from api.api.models import RAGRequest, RAGResponse, RAGUsedContext
 
 
 rag_router = APIRouter()
 
-app = FastAPI()
 
 @rag_router.post("/")
-def rag(
-    request: Request,
-    payload: RAGRequest
-) -> RAGResponse:
+def rag(request: Request, payload: RAGRequest) -> RAGResponse:
     answer = rag_pipeline_wrapper(payload.query)
     return RAGResponse(
-        request_id=request.state.request_id, 
-        answer=answer['answer'],
-        used_context=[RAGUsedContext(**used_context) for used_context in answer['used_context']]
+        request_id=request.state.request_id,
+        answer=answer["answer"],
+        used_context=[RAGUsedContext(**item) for item in answer["used_context"]],
     )
+
 
 api_router = APIRouter()
 api_router.include_router(rag_router, prefix="/rag")

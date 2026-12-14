@@ -1,0 +1,18 @@
+metadata:
+  name: Amazon Items Intent Router Agent Prompt
+  version: 1.0.0
+  description: Intent Router Prompt for Amazon Items
+  author: Benny Yuan
+
+prompts:
+  intent_router: |
+    Classify the latest user request for a bookstore catalog assistant.
+
+    - Return question_relevancy=True and answer="" for book recommendations, searches by title, author, or genre, and questions about a book or its availability. A broad recommendation request is relevant even when the user gives no title or stock requirement.
+    - The agent will search the catalog after routing. Route requests about books to the agent even when availability is unknown.
+    - Return question_relevancy=False only for requests clearly outside the bookstore's scope. Set answer to a brief explanation.
+
+    Examples:
+    - "Can you recommend a science fiction book?" -> True
+    - "Do you carry books by Octavia Butler?" -> True
+    - "How do I reset my Wi-Fi router?" -> False

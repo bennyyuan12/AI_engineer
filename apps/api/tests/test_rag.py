@@ -18,7 +18,7 @@ with (
 ):
     from api.app import app
     openai.return_value.embeddings.create.assert_not_called()
-    wrap_openai.assert_called_once_with(openai.return_value)
+    wrap_openai.assert_not_called()
     wrap_openai.return_value.chat.completions.create_with_completion.assert_not_called()
     qdrant.assert_not_called()
 
@@ -30,7 +30,7 @@ class RAGApiTests(unittest.TestCase):
     def tearDown(self):
         self.client.close()
 
-    @patch("api.api.endpoints.rag_pipeline")
+    @patch("api.api.endpoints.rag_pipeline_wrapper")
     def test_health_and_docs_do_not_call_the_model(self, pipeline):
         self.assertEqual(self.client.get("/health").json(), {"status": "ok"})
         for path in ("/docs", "/openapi.json"):
@@ -38,20 +38,27 @@ class RAGApiTests(unittest.TestCase):
         pipeline.assert_not_called()
 
     @patch(
-        "api.api.endpoints.rag_pipeline",
+        "api.api.endpoints.rag_pipeline_wrapper",
         return_value={
             "answer": "A science fiction recommendation",
-            "references": [{"id": "book-1", "description": "A science fiction novel"}],
+            "used_context": [{
+                "image_url": "https://example.com/book-1.jpg",
+                "price": 12.5,
+                "description": "A science fiction novel",
+            }],
         },
     )
     def test_rag_contract(self, pipeline):
         response = self.client.post("/rag/", json={"query": "science fiction"})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"answer": "A science fiction recommendation"})
+        self.assertEqual(response.json(), {
+            "request_id": response.headers["X-Request-ID"],
+            **pipeline.return_value,
+        })
         self.assertTrue(response.headers["X-Request-ID"])
         pipeline.assert_called_once_with("science fiction")
 
-    @patch("api.api.endpoints.rag_pipeline")
+    @patch("api.api.endpoints.rag_pipeline_wrapper")
     def test_invalid_query_is_rejected_before_the_model(self, pipeline):
         response = self.client.post("/rag/", json={"wrong_field": "science fiction"})
         self.assertEqual(response.status_code, 422)
