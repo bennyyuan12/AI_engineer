@@ -9,7 +9,7 @@ rag_router = APIRouter()
 
 @rag_router.post("/")
 def rag(request: Request, payload: RAGRequest) -> RAGResponse:
-    answer = rag_pipeline_wrapper(payload.query)
+    answer = rag_pipeline_wrapper(payload.query, payload.thread_id)
     return RAGResponse(
         request_id=request.state.request_id,
         answer=answer["answer"],

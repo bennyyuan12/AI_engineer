@@ -49,18 +49,22 @@ class RAGApiTests(unittest.TestCase):
         },
     )
     def test_rag_contract(self, pipeline):
-        response = self.client.post("/rag/", json={"query": "science fiction"})
+        response = self.client.post(
+            "/rag/", json={"query": "science fiction", "thread_id": "test-thread"}
+        )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {
             "request_id": response.headers["X-Request-ID"],
             **pipeline.return_value,
         })
         self.assertTrue(response.headers["X-Request-ID"])
-        pipeline.assert_called_once_with("science fiction")
+        pipeline.assert_called_once_with("science fiction", "test-thread")
 
     @patch("api.api.endpoints.rag_pipeline_wrapper")
     def test_invalid_query_is_rejected_before_the_model(self, pipeline):
-        response = self.client.post("/rag/", json={"wrong_field": "science fiction"})
+        response = self.client.post(
+            "/rag/", json={"wrong_field": "science fiction", "thread_id": "test-thread"}
+        )
         self.assertEqual(response.status_code, 422)
         pipeline.assert_not_called()
 

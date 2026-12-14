@@ -1,6 +1,7 @@
 import os
 
 import numpy as np
+from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 from qdrant_client import QdrantClient
@@ -9,6 +10,7 @@ from qdrant_client.models import FieldCondition, Filter, MatchValue
 from api.agents.agents import State, agent_node, intent_router_node
 from api.agents.tools import get_formatted_context
 from api.agents.utils.utils import get_tool_descriptions
+from api.core.config import config
 
 
 def intent_router_conditional_edges(state: State) -> str:
@@ -42,16 +44,18 @@ workflow.add_conditional_edges(
     "agent_node", tool_router, {"tools": "tool_node", "end": END}
 )
 workflow.add_edge("tool_node", "agent_node")
-graph = workflow.compile()
 
 
-def rag_pipeline_wrapper(question: str):
-    result = graph.invoke(
-        {
-            "messages": [{"role": "user", "content": question}],
-            "available_tools": tool_description,
-        }
-    )
+def rag_pipeline_wrapper(question: str, thread_id: str):
+    with PostgresSaver.from_conn_string(config.POSTGRES_URL) as checkpointer:
+        graph = workflow.compile(checkpointer=checkpointer)
+        result = graph.invoke(
+            {
+                "messages": [{"role": "user", "content": question}],
+                "available_tools": tool_description,
+            },
+            config={"configurable": {"thread_id": thread_id}},
+        )
 
     used_context = []
     if result["references"]:

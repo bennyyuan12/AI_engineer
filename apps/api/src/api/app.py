@@ -1,6 +1,9 @@
+from contextlib import asynccontextmanager
+
 from api.api.middleware import RequestIDMiddleware
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, HTTPException, Request
+from langgraph.checkpoint.postgres import PostgresSaver
 from pydantic import BaseModel, Field, field_validator
 from api.core.config import config
 from api.api.endpoints import api_router
@@ -14,7 +17,14 @@ logger = logging.getLogger(__name__)
 
 
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    with PostgresSaver.from_conn_string(config.POSTGRES_URL) as checkpointer:
+        checkpointer.setup()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 
 app.add_middleware(RequestIDMiddleware)
 
