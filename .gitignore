@@ -7,3 +7,4 @@ __pycache__/
 /data/
 .DS_Store
 /qdrant_storage*/
+/apps/postgres_data/
